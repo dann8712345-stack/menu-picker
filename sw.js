@@ -6,7 +6,7 @@
  *  - 인터넷이 안 되면 저장해 둔 파일로 열림
  * 파일 목록을 바꾸면 아래 CACHE 이름의 숫자를 올려 주세요. (옛 저장본이 자동으로 지워짐)
  */
-const CACHE = 'menu-picker-v4';
+const CACHE = 'menu-picker-v5';
 const ASSETS = [
   './',
   'index.html',
