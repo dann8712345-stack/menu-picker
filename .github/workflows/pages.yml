@@ -1,0 +1,38 @@
+# main 브랜치에 push 하면 앱 파일만 골라서 GitHub Pages(https)에 자동 배포합니다.
+# 사전 준비(1회): 저장소 Settings → Pages → Build and deployment → Source 를 "GitHub Actions"로 바꾸기
+name: Deploy to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 테스트 실행
+        run: node --test
+      - name: 공개할 파일만 모으기 (server/, tests/, worker/ 등은 제외)
+        run: |
+          mkdir _site
+          cp index.html style.css data.js logic.js app.js config.js sw.js manifest.webmanifest _site/
+          cp -r fonts icons _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
