@@ -198,7 +198,7 @@
     const all = !state.categories.length;
     const summary = settingSummary(state.settings);
     return h('div', { class: `stack${enterClass()}` },
-      h('div', { class: 'brand' }, '오늘 뭐 먹지'),
+      h('div', { class: 'brand' }, '아무거나'),
       h('section', { class: 'section' },
         h('div', { class: 'section-head' },
           h('h2', { class: 'label' }, '카테고리'),

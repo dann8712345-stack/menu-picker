@@ -1,6 +1,6 @@
 {
-  "name": "오늘 뭐 먹지",
-  "short_name": "뭐 먹지",
+  "name": "아무거나 - 메뉴 추천",
+  "short_name": "아무거나",
   "description": "카테고리를 고르고 버튼 한 번으로 오늘 먹을 메뉴를 뽑아 주는 앱",
   "lang": "ko",
   "start_url": "./",
