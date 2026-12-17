@@ -295,12 +295,17 @@ test('주변 식당: 가까운 순으로 정렬하고, 거리 없는 곳은 뒤�
   assert.deepEqual(L.sortPlacesByDistance(undefined), []);
 });
 
-test('주변 식당 검색어: 이름 → 끝 단어 → 음식 종류 순으로 넓히고, 중복·너무 긴 건 뺀다', () => {
+test('주변 식당 검색어: 이름 → 끝 단어 → 첫 단어 → 음식 종류 순으로 넓히고, 중복·너무 긴 건 뺀다', () => {
   assert.deepEqual(L.placeQueries({ name: '버터치킨 커리', category: 'asian' }), [
     { query: '버터치킨 커리 맛집', exact: true },
     { query: '커리 맛집', exact: false },
+    { query: '버터치킨 맛집', exact: false },
     { query: '아시아음식 맛집', exact: false },
   ]);
+  // '세트·정식' 같은 흔한 말은 넓힐 때 쓰지 않는다 (엉뚱한 가게가 나옴)
+  assert.deepEqual(L.placeQueries({ name: '족발 & 냉면 세트', category: 'jokbal' }).map((o) => o.query),
+    ['족발 냉면 세트 맛집', '냉면 맛집', '족발 맛집']);
+  assert.deepEqual(L.placeQueries({ name: '생선구이 정식', category: 'korean' }).map((o) => o.query), ['생선구이 정식 맛집', '생선구이 맛집', '한식 맛집']);
   // 한 단어 메뉴는 끝 단어 단계가 없다
   assert.deepEqual(L.placeQueries({ name: '딤섬', category: 'chinese' }).map((o) => o.query), ['딤섬 맛집', '중식 맛집']);
   // 특수문자(& ·)는 공백으로 바뀐다
@@ -388,4 +393,21 @@ test('설정 복구: 상속 이름(constructor 등)은 기본값으로 되돌린
   assert.equal(s.vegLevel, 'ovolacto');
   assert.equal(s.mapProvider, 'naver');
   assert.ok(L.mapSearchUrl('toString', '김치찌개').startsWith('https://map.naver.com/'));
+});
+
+test('가게 상세 주소: 기본은 네이버지도에서 이름+동네 검색, 카카오는 장소 페이지', () => {
+  const place = { name: '맛있는 집', address: '광주 북구 우치로 123 2층', url: 'https://place.map.kakao.com/1' };
+  const naver = L.placeDetailUrl('naver', place);
+  assert.ok(naver.startsWith('https://map.naver.com/p/search/'));
+  assert.equal(decodeURIComponent(naver.split('/p/search/')[1]), '맛있는 집 광주 북구 우치로');
+  assert.equal(L.placeDetailUrl('kakao', place), 'https://place.map.kakao.com/1');
+  assert.ok(L.placeDetailUrl('kakao', { ...place, url: 'https://evil.example/x' }).startsWith('https://map.kakao.com/link/search/'));
+  assert.ok(L.placeDetailUrl('google', place).startsWith('https://www.google.com/maps/search/'));
+  assert.ok(L.placeDetailUrl('???', place).startsWith('https://map.naver.com/'));
+  assert.ok(L.placeDetailUrl('toString', place).startsWith('https://map.naver.com/'));
+  assert.equal(L.placeDetailUrl('naver', { name: '  ', address: 'x' }), '');
+  assert.equal(L.placeDetailUrl('naver', null), '');
+  // 이름에 섞인 특수문자가 주소 구조를 깨지 못함
+  const tricky = L.placeDetailUrl('naver', { name: '가게/../?a=1#b', address: '' });
+  assert.ok(!tricky.slice('https://map.naver.com/p/search/'.length).match(/[/?#]/));
 });
