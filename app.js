@@ -367,14 +367,14 @@
         h('div', { class: 'section-head' },
           h('h2', { class: 'label' }, '카테고리'),
           h('span', { class: 'hint' }, all ? '여러 개 고를 수 있어요' : `${state.categories.length}개 선택`)),
-        h('div', { class: 'scroller', 'data-scroll': 'cats', role: 'group', 'aria-label': '카테고리' },
+        h('div', { class: 'chips tight', role: 'group', 'aria-label': '카테고리' },   // 줄바꿈: 14개가 한 화면에 다 보이게
           btn('전체', 'cat', 'all', { class: 'chip', pressed: all }),
           CATEGORIES.map((c) => btn(c.label, 'cat', c.key, { class: 'chip', pressed: state.categories.includes(c.key) })))),
       heroCard(info),
       placesPanel(),
       duoPanel(),
       h('button', { type: 'button', class: 'quiet', 'data-action': 'tab', 'data-value': 'settings', 'data-fk': 'status' },
-        h('span', {}, '추천 후보 ', h('b', {}, `${info.pool.length}개`), summary.length ? ` · ${summary.join(' · ')}` : ''),
+        h('span', {}, '추천 후보 ', h('b', {}, `${info.pool.length}개`), ` · ${all ? '전체 카테고리' : `${CATEGORIES.length}개 중 ${state.categories.length}개 카테고리`}`, summary.length ? ` · ${summary.join(' · ')}` : ''),
         h('span', { class: 'chev' }, '›')));
   }
 
