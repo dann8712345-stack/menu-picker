@@ -322,3 +322,70 @@ test('주변 식당 검색어: 모든 기본 메뉴가 유효한 검색어를 �
     assert.ok(L.PLACE_CATEGORY_KEYWORD[m.category], `${m.name}: 카테고리 ${m.category}의 검색어가 없음`);
   }
 });
+
+// ---------- 둘이 정하기 ----------
+test('둘이 정하기: 링크를 만들었다가 다시 읽으면 같은 내용이 나온다', () => {
+  const mine = L.normalizeSettings({ dislikes: ['당근', '치즈·유제품', '오이'], diet: 'veg', vegLevel: 'pesco' });
+  const hash = L.buildDuoHash(mine);
+  assert.ok(hash.startsWith('#duo=1'));
+  assert.ok(!hash.includes('치즈·유제품'), '주소에는 인코딩된 글자만 들어간다');
+  assert.deepEqual(L.parseDuoHash(hash), { dislikes: ['당근', '치즈·유제품', '오이'], vegLevel: 'pesco' });
+  // 채식 모드가 아니면 채식 단계는 보내지 않는다
+  assert.equal(L.parseDuoHash(L.buildDuoHash(L.normalizeSettings({ dislikes: ['당근'], diet: 'diet', vegLevel: 'vegan' }))).vegLevel, null);
+});
+
+test('둘이 정하기: 보낼 게 없으면 링크를 만들지 않는다', () => {
+  assert.equal(L.duoShareable(base()), false);
+  assert.equal(L.buildDuoHash(base()), '');
+  assert.equal(L.duoShareable(L.normalizeSettings({ diet: 'veg' })), true);   // 채식만 있어도 보낼 수 있다
+  assert.equal(L.duoShareable(L.normalizeSettings({ dislikes: ['당근'] })), true);
+});
+
+test('둘이 정하기: 링크 내용은 믿지 않는다 (모르는 재료·이상한 값·너무 많은 값은 버림)', () => {
+  assert.equal(L.parseDuoHash(''), null);
+  assert.equal(L.parseDuoHash('#'), null);
+  assert.equal(L.parseDuoHash('#other=1&d=당근'), null, '우리 링크 표식(duo=1)이 없으면 무시');
+  assert.equal(L.parseDuoHash('#duo=1'), null, '내용이 없으면 무시');
+  assert.equal(L.parseDuoHash('#duo=1&d=<script>alert(1)</script>,없는재료'), null);
+  assert.deepEqual(L.parseDuoHash('#duo=1&d=<b>,당근,당근,__proto__&veg=constructor'), { dislikes: ['당근'], vegLevel: null });
+  assert.equal(L.parseDuoHash('#duo=1&veg=__proto__'), null);
+  const many = Array(5000).fill('당근').join(',');
+  assert.ok(L.parseDuoHash(`#duo=1&d=${many}`).dislikes.length <= L.DUO_MAX);
+  assert.equal(L.normalizePartner(null), null);
+  assert.equal(L.normalizePartner('문자열'), null);
+  assert.equal(L.normalizePartner({ dislikes: '당근' }), null, '배열이 아니면 무시');
+});
+
+test('둘이 정하기: 두 사람의 싫어요를 합치고, 원래 내 설정은 바꾸지 않는다', () => {
+  const mine = L.normalizeSettings({ dislikes: ['당근'], likes: ['오이', '파'] });
+  const merged = L.mergeWithPartner(mine, { dislikes: ['오이', '양파'], vegLevel: null });
+  assert.deepEqual(merged.dislikes.sort(), ['당근', '양파', '오이'].sort());
+  assert.deepEqual(merged.likes, ['파'], '상대가 싫어하는 재료는 내 좋아요에서 빠진다');
+  assert.deepEqual(mine.dislikes, ['당근']);
+  assert.deepEqual(mine.likes, ['오이', '파']);
+  // 상대가 없거나 쓸 수 없는 값이면 내 설정 그대로
+  assert.equal(L.mergeWithPartner(mine, null), mine);
+  assert.equal(L.mergeWithPartner(mine, { dislikes: ['없는재료'] }), mine);
+});
+
+test('둘이 정하기: 상대가 채식이면 그 단계가 먹지 않는 재료가 모두 제외된다', () => {
+  const mine = base();
+  const merged = L.mergeWithPartner(mine, { dislikes: [], vegLevel: 'ovolacto' });
+  const pool = L.buildPool({ settings: merged, categories: [], history: [], now: NOW }).pool;
+  assert.ok(pool.length > 0 && pool.length < Data.MENUS.length);
+  for (const m of pool) {
+    assert.ok(!m.ingredients.some((i) => L.VEG_LEVELS.ovolacto.banned.includes(i)), `${m.name}에 고기·해산물이 들어 있음`);
+  }
+  // 합친 결과는 두 사람 중 누구의 싫어요 재료도 들어 있지 않다
+  const both = L.mergeWithPartner(L.normalizeSettings({ dislikes: ['당근'] }), { dislikes: ['오이'] });
+  for (const m of L.buildPool({ settings: both, categories: [], history: [], now: NOW }).pool) {
+    assert.ok(!m.ingredients.includes('당근') && !m.ingredients.includes('오이'));
+  }
+});
+
+test('설정 복구: 상속 이름(constructor 등)은 기본값으로 되돌린다', () => {
+  const s = L.normalizeSettings({ vegLevel: 'constructor', mapProvider: '__proto__' });
+  assert.equal(s.vegLevel, 'ovolacto');
+  assert.equal(s.mapProvider, 'naver');
+  assert.ok(L.mapSearchUrl('toString', '김치찌개').startsWith('https://map.naver.com/'));
+});
