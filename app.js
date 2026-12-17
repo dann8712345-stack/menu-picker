@@ -84,8 +84,36 @@
     importText: '',
     importError: null,
     importPending: null,  // 검사를 통과한 백업 (덮어쓰기 확인 대기)
+    partner: null,        // 둘이 정하기: 지금 같이 정하는 상대의 설정 { dislikes, vegLevel } (저장하지 않음)
+    invite: null,         // 둘이 정하기: 링크로 받은, 아직 수락 전인 상대 설정
+    duoOpen: false,       // '둘이 정하기' 패널 열림
+    duoLink: '',          // 내가 만든 보내기 링크
   };
   let placesToken = 0;    // 늦게 도착한 옛 검색 결과를 버리기 위한 번호
+
+  // ---------- 둘이 정하기: 상대 설정은 '이번 접속 동안만' 기억 (sessionStorage, 앱을 닫으면 사라짐) ----------
+  const DUO_KEY = 'menuPicker.duo';
+  const sess = (() => { try { return window.sessionStorage; } catch (e) { return null; } })();
+  function saveDuo() {
+    try {
+      if (!sess) return;
+      if (ui.partner) sess.setItem(DUO_KEY, JSON.stringify(ui.partner)); else sess.removeItem(DUO_KEY);
+    } catch (e) { /* 저장이 막혀 있어도 동작에는 문제 없음 */ }
+  }
+  try { ui.partner = L.normalizePartner(JSON.parse((sess && sess.getItem(DUO_KEY)) || 'null')); } catch (e) { ui.partner = null; }
+
+  /** 추천에 실제로 쓰는 설정: 같이 정하는 중이면 내 설정 + 상대 설정 */
+  const effectiveSettings = () => (ui.partner ? L.mergeWithPartner(state.settings, ui.partner) : state.settings);
+
+  /** 주소 뒤(#...)에 둘이 정하기 링크가 있으면 '수락 대기'로 올리고, 주소에서는 지운다(새로고침해도 다시 묻지 않게) */
+  function readInvite() {
+    const partner = L.parseDuoHash(location.hash);
+    if (!partner) return false;
+    ui.invite = partner;
+    ui.tab = 'pick';
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 무시 */ }
+    return true;
+  }
 
   const DIET_DESC = {
     none: '모든 메뉴에서 골라요.',
@@ -194,11 +222,14 @@
 
   // ---------- 추천 탭 ----------
   function viewPick() {
-    const info = L.buildPool({ settings: state.settings, categories: state.categories, history: state.history, now: Date.now(), menus: activeMenus() });
+    const eff = effectiveSettings();
+    const info = L.buildPool({ settings: eff, categories: state.categories, history: state.history, now: Date.now(), menus: activeMenus() });
     const all = !state.categories.length;
-    const summary = settingSummary(state.settings);
+    const summary = settingSummary(eff);
     return h('div', { class: `stack${enterClass()}` },
       h('div', { class: 'brand' }, '아무거나'),
+      duoInvite(),
+      duoActive(),
       h('section', { class: 'section' },
         h('div', { class: 'section-head' },
           h('h2', { class: 'label' }, '카테고리'),
@@ -208,6 +239,7 @@
           CATEGORIES.map((c) => btn(c.label, 'cat', c.key, { class: 'chip', pressed: state.categories.includes(c.key) })))),
       heroCard(info),
       placesPanel(),
+      duoPanel(),
       h('button', { type: 'button', class: 'quiet', 'data-action': 'tab', 'data-value': 'settings', 'data-fk': 'status' },
         h('span', {}, '추천 후보 ', h('b', {}, `${info.pool.length}개`), summary.length ? ` · ${summary.join(' · ')}` : ''),
         h('span', { class: 'chev' }, '›')));
@@ -266,6 +298,73 @@
       h('p', { class: 'footnote' }, '내 위치는 검색할 때만 쓰고 저장하지 않아요. 영업 여부와 메뉴는 지도 앱에서 한 번 더 확인해 주세요.'));
   }
 
+  // ---------- 둘이 정하기 화면 ----------
+  const SHARE_TEXT = '내가 싫어하는 재료를 보내요. 이 링크를 열면 우리 둘 다 먹을 수 있는 메뉴만 추천해 줘요!';
+
+  /** 상대 설정을 사람이 읽을 글자로: ['채식(페스코)', '당근', '오이'] */
+  function partnerTags(p) {
+    return [p.vegLevel ? `채식·${L.VEG_LEVELS[p.vegLevel].label}` : null, ...p.dislikes].filter(Boolean);
+  }
+  const tagsView = (list, max = 10) => h('div', { class: 'excl-reasons' },
+    list.slice(0, max).map((t) => h('span', { class: 'reason' }, t)),
+    list.length > max ? h('span', { class: 'reason' }, `외 ${list.length - max}개`) : null);
+
+  /** 링크로 받은 상대 설정을 반영할지 묻는 카드 */
+  function duoInvite() {
+    if (!ui.invite) return null;
+    const tags = partnerTags(ui.invite);
+    return h('section', { class: 'card stack-sm', role: 'group', 'aria-label': '둘이 정하기 초대' },
+      h('div', { class: 'group-title' }, '같이 정하기 초대가 왔어요'),
+      h('p', { class: 'hint' }, '친구가 보낸 조건이에요. 반영하면 두 사람 모두 먹을 수 있는 메뉴만 추천해요.'),
+      tagsView(tags),
+      h('div', { class: 'btn-row even' },
+        btn('무시', 'duo-decline', null, { class: 'btn secondary' }),
+        btn('같이 정하기', 'duo-accept', null, { class: 'btn primary' })));
+  }
+
+  /** 같이 정하는 중임을 알리고 끝낼 수 있는 줄 */
+  function duoActive() {
+    if (!ui.partner) return null;
+    return h('div', { class: 'notice', role: 'status' }, icon('check'),
+      h('span', {}, `같이 정하는 중 · 친구 조건 ${partnerTags(ui.partner).length}개 반영`),
+      btn('끝내기', 'duo-end', null, { class: 'text-btn' }));
+  }
+
+  /** 내 싫어요를 링크로 보내는 패널 */
+  function duoPanel() {
+    const open = ui.duoOpen;
+    const head = h('button', { type: 'button', class: 'card-btn', 'data-action': 'duo-toggle', 'data-fk': 'duo-toggle', 'aria-expanded': String(open) },
+      h('div', {},
+        h('div', { class: 's1' }, '둘이 정하기'),
+        h('div', { class: 's2' }, '내 싫어요를 보내서 같이 먹을 메뉴 고르기')),
+      h('span', { class: 'cta' }, open ? '접기' : '열기'));
+    if (!open) return head;
+
+    const mine = state.settings;
+    const mineTags = [mine.diet === 'veg' ? `채식·${L.VEG_LEVELS[mine.vegLevel].label}` : null, ...mine.dislikes].filter(Boolean);
+    const body = [
+      h('p', { class: 'hint' }, '내 조건을 링크로 보내면, 친구가 열었을 때 두 사람 모두 먹을 수 있는 메뉴만 추천해요. 설치 없이 링크만 열면 돼요.'),
+    ];
+    if (!L.duoShareable(mine)) {
+      body.push(h('p', { class: 'hint strong' }, '먼저 설정에서 싫어하는 재료를 골라 주세요.'),
+        btn('설정 열기', 'tab', 'settings', { class: 'btn secondary' }));
+    } else {
+      body.push(h('div', { class: 'group-title' }, '보낼 내 조건'), tagsView(mineTags));
+      if (!ui.duoLink) {
+        body.push(btn('링크 만들기', 'duo-make', null, { class: 'btn primary' }));
+      } else {
+        body.push(
+          h('input', { class: 'input', type: 'text', readonly: true, value: ui.duoLink, 'aria-label': '둘이 정하기 링크', 'data-input': 'duo-link' }),
+          h('div', { class: 'btn-row even' },
+            navigator.share ? btn('공유하기', 'duo-share', null, { class: 'btn primary' }) : null,
+            btn('링크 복사', 'duo-copy', null, { class: navigator.share ? 'btn secondary' : 'btn primary' })),
+          ui.notice ? h('div', { class: 'notice', role: 'status' }, icon('check'), ui.notice) : null);
+      }
+      body.push(h('p', { class: 'footnote' }, '조건은 링크 뒤쪽에만 담기고 서버에 올라가거나 저장되지 않아요. 링크를 받은 사람은 반영 여부를 직접 고를 수 있어요.'));
+    }
+    return h('section', { class: 'card stack-sm' }, head, ...body);
+  }
+
   function heroCard(info) {
     if (ui.phase === 'rolling') {
       return h('section', { class: 'hero rolling' },
@@ -319,7 +418,7 @@
         h('div', { class: 'hero-body' },
           h('div', { class: 'hero-name small' }, reason === 'settings' ? '조건에 맞는 메뉴가 없어요' : '최근에 먹은 메뉴만 남았어요'),
           h('div', { class: 'hero-sub' }, reason === 'settings'
-            ? '고른 카테고리의 메뉴가 모두 내 식단·싫어하는 재료 설정으로 제외됐어요. 다른 카테고리를 고르거나 설정을 바꿔 보세요.'
+            ? `고른 카테고리의 메뉴가 모두 식단·싫어하는 재료 설정으로 제외됐어요. 다른 카테고리를 고르거나 설정을 바꿔 보세요.${ui.partner ? ' 친구 조건까지 합쳐서 더 줄었을 수 있어요. "끝내기"를 누르면 내 설정만 적용돼요.' : ''}`
             : '최근 먹은 메뉴 제외 기간을 줄이거나 다른 카테고리를 골라 보세요.')),
         h('div', { class: 'hero-actions' }, btn('설정 열기', 'tab', 'settings', { class: 'btn secondary' })));
     }
@@ -573,7 +672,7 @@
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* 아래 방법으로 재시도 */ }
     try {
-      const ta = view.querySelector('textarea[readonly]');
+      const ta = view.querySelector('textarea[readonly], input[readonly]');
       if (!ta) return false;
       ta.focus(); ta.select();
       return document.execCommand('copy');
@@ -690,7 +789,7 @@
   function roll() {
     stopRoll();
     const res = L.recommend({
-      settings: state.settings, categories: state.categories, history: state.history,
+      settings: effectiveSettings(), categories: state.categories, history: state.history,
       skips: state.skips, avoid: ui.avoid, now: Date.now(), menus: activeMenus(),
     });
     if (!res.menu) { resetPick(); render(); return; }
@@ -713,6 +812,29 @@
   // ---------- 클릭 처리 ----------
   const actions = {
     tab(v) { ui.tab = v; ui.enter = true; ui.notice = null; window.scrollTo(0, 0); },
+
+    // ----- 둘이 정하기 -----
+    'duo-toggle'() { ui.duoOpen = !ui.duoOpen; ui.notice = null; },
+    'duo-make'() {
+      const hash = L.buildDuoHash(state.settings);
+      ui.duoLink = hash ? `${location.origin}${location.pathname}${hash}` : '';
+      ui.notice = null;
+    },
+    'duo-share'() {
+      if (!ui.duoLink || !navigator.share) return 'skip-render';
+      navigator.share({ title: '아무거나', text: SHARE_TEXT, url: ui.duoLink }).catch(() => { /* 공유 창을 닫은 경우 */ });
+      return 'skip-render';
+    },
+    'duo-copy'() {
+      copyText(ui.duoLink).then((ok) => {
+        ui.notice = ok ? '링크를 복사했어요. 메신저에 붙여 넣어 보내세요.' : '복사가 막혀 있어요. 위 링크를 길게 눌러 직접 복사해 주세요.';
+        render();
+      });
+      return 'skip-render';
+    },
+    'duo-accept'() { ui.partner = ui.invite; ui.invite = null; saveDuo(); resetPick(); },
+    'duo-decline'() { ui.invite = null; },
+    'duo-end'() { ui.partner = null; saveDuo(); resetPick(); },
 
     cat(v) {
       if (v === 'all') state.categories = [];
@@ -908,6 +1030,8 @@
     }
   });
 
+  readInvite();
+  window.addEventListener('hashchange', () => { if (readInvite()) render(); });
   render();
 
   // ---------- 홈 화면에 추가(PWA): 서비스워커 등록 ----------

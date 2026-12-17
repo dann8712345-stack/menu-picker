@@ -20,6 +20,7 @@
   'use strict';
 
   const DAY_MS = 24 * 60 * 60 * 1000;
+  const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);   // 'constructor' 같은 상속 이름이 통과하지 않게
   const DIETS = ['none', 'veg', 'diet', 'bulk'];
   const RECENT_OPTIONS = [0, 1, 3, 7];
 
@@ -63,11 +64,11 @@
     const likes = clean(r.likes).filter((x) => !dislikes.includes(x));
     return {
       diet: DIETS.includes(r.diet) ? r.diet : DEFAULT_SETTINGS.diet,
-      vegLevel: VEG_LEVELS[r.vegLevel] ? r.vegLevel : DEFAULT_SETTINGS.vegLevel,
+      vegLevel: has(VEG_LEVELS, r.vegLevel) ? r.vegLevel : DEFAULT_SETTINGS.vegLevel,
       dislikes,
       likes,
       recentDays: RECENT_OPTIONS.includes(r.recentDays) ? r.recentDays : DEFAULT_SETTINGS.recentDays,
-      mapProvider: MAP_PROVIDERS[r.mapProvider] ? r.mapProvider : DEFAULT_SETTINGS.mapProvider,
+      mapProvider: has(MAP_PROVIDERS, r.mapProvider) ? r.mapProvider : DEFAULT_SETTINGS.mapProvider,
     };
   }
 
@@ -126,7 +127,7 @@
 
   /** 메뉴 이름으로 '근처 식당 찾기' 지도 검색 주소를 만든다 (이름을 주소에 안전하게 넣기 위해 인코딩) */
   function mapSearchUrl(provider, menuName) {
-    const p = MAP_PROVIDERS[provider] || MAP_PROVIDERS.naver;
+    const p = (has(MAP_PROVIDERS, provider) && MAP_PROVIDERS[provider]) || MAP_PROVIDERS.naver;
     const keyword = `${normalizeName(String(menuName).replace(/[&·]/g, ' '))} 맛집`;
     return p.url(encodeURIComponent(keyword));
   }
@@ -347,11 +348,58 @@
     return out;
   }
 
+  // ---------- 둘이 정하기 ----------
+  // 내 '싫어하는 재료'(와 채식 단계)를 링크 뒤쪽(#...)에 담아 보내고, 받은 사람은 두 사람 몫을 합쳐서 추천받는다.
+  // # 뒤의 내용은 브라우저가 서버로 보내지 않으므로 서버·DB 없이 동작하고, 아무 데도 저장되지 않는다.
+  const DUO_MAX = 60;
+
+  /** 링크에서 읽은(= 믿을 수 없는) 값을 안전한 모양으로 정리. 쓸 내용이 없으면 null */
+  function normalizePartner(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const known = new Set(ALL_INGREDIENTS);
+    const dislikes = Array.isArray(r.dislikes)
+      ? [...new Set(r.dislikes.filter((x) => typeof x === 'string' && known.has(x)))].slice(0, DUO_MAX)
+      : [];
+    const vegLevel = typeof r.vegLevel === 'string' && has(VEG_LEVELS, r.vegLevel) ? r.vegLevel : null;
+    return dislikes.length || vegLevel ? { dislikes, vegLevel } : null;
+  }
+
+  /** 보낼 내용이 있나? (싫어하는 재료가 있거나 채식 모드) */
+  function duoShareable(settings) {
+    return !!settings && (settings.dislikes.length > 0 || settings.diet === 'veg');
+  }
+
+  /** 내 설정 → 링크 뒤에 붙일 문자열 ('#duo=1&d=…'). 보낼 게 없으면 '' */
+  function buildDuoHash(settings) {
+    if (!duoShareable(settings)) return '';
+    const params = new URLSearchParams({ duo: '1' });
+    if (settings.dislikes.length) params.set('d', settings.dislikes.join(','));
+    if (settings.diet === 'veg') params.set('veg', settings.vegLevel);
+    return `#${params.toString()}`;
+  }
+
+  /** 주소 뒤쪽(location.hash) → 상대방 설정. 둘이 정하기 링크가 아니거나 내용이 없으면 null */
+  function parseDuoHash(hash) {
+    const params = new URLSearchParams(String(hash || '').replace(/^#/, '').slice(0, 4000));
+    if (params.get('duo') !== '1') return null;
+    return normalizePartner({ dislikes: (params.get('d') || '').split(','), vegLevel: params.get('veg') });
+  }
+
+  /** 내 설정에 상대방 몫을 더한 '같이 먹을 때' 설정. 상대가 채식이면 그 단계가 먹지 않는 재료도 싫어요로 합친다 */
+  function mergeWithPartner(settings, partner) {
+    const p = normalizePartner(partner);
+    if (!p) return settings;
+    const banned = p.vegLevel ? VEG_LEVELS[p.vegLevel].banned : [];
+    const dislikes = [...new Set([...settings.dislikes, ...p.dislikes, ...banned])];
+    return { ...settings, dislikes, likes: settings.likes.filter((x) => !dislikes.includes(x)) };
+  }
+
   return {
     DEFAULT_SETTINGS, VEG_LEVELS, RECENT_OPTIONS, ALL_INGREDIENTS, MAP_PROVIDERS, NAME_MAX, CUSTOM_MAX,
     normalizeSettings, preferenceOf, setPreference,
     validateCustomMenu, normalizeCustomMenus, normalizeHidden, activeMenus, mapSearchUrl, normalizeName,
     exclusionReasons, excludedMenus, buildPool, describeEmpty, weightOf, pickWeighted, recommend,
     dayKey, groupByDay, topEaten, buildBackup, parseBackup, sortPlacesByDistance, placeQueries, PLACE_CATEGORY_KEYWORD,
+    DUO_MAX, normalizePartner, duoShareable, buildDuoHash, parseDuoHash, mergeWithPartner,
   };
 });
