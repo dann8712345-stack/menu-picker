@@ -213,3 +213,4 @@ textarea.input.area:focus, textarea.input.area.invalid { padding: 11px 13px; }
 .card.stack-sm { padding: 14px; }
 .card.stack-sm .card-btn { border: 0; padding: 2px 2px 6px; }
 input.input[readonly] { font-size: 13px; color: var(--muted); text-overflow: ellipsis; }
+.stack-sm > .text-btn { align-self: flex-start; padding-left: 0; }

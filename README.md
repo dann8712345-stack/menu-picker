@@ -10,8 +10,8 @@
 | | |
 |---|---|
 | 기간 | 개인 프로젝트 (부트캠프 수강 중 제작, 현재 일상에서 직접 사용) |
-| 스택 | HTML · CSS · JavaScript (프레임워크 없음), Node.js `node --test`, GitHub Actions / Pages, (선택) Cloudflare Worker |
-| 핵심 | 재료 싫어요/좋아요 필터, 식단 모드, 가중치 추천, 오프라인 PWA, 데이터 백업, 테스트 33개 |
+| 스택 | HTML · CSS · JavaScript (프레임워크 없음), Node.js `node --test`, GitHub Actions / Pages, Cloudflare Worker (장소 검색 프록시), Supabase (로그인 · Postgres · RLS) |
+| 핵심 | 메뉴 452개, 재료 싫어요/좋아요 필터, 식단 모드, 가중치 추천, 주변 식당(카카오 검색 + 네이버지도 상세), 둘이 정하기(링크 공유), 로그인 + 기기 간 동기화, 오프라인 PWA, 테스트 65개 |
 
 ## 해결하려는 문제
 - 매번 같은 메뉴만 떠올리거나 고르는 데 시간이 너무 오래 걸린다 (결정 피로)

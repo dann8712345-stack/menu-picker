@@ -91,7 +91,7 @@
     invite: null,         // 둘이 정하기: 링크로 받은, 아직 수락 전인 상대 설정
     duoOpen: false,       // '둘이 정하기' 패널 열림
     duoLink: '',          // 내가 만든 보내기 링크
-    cloud: { mode: 'in', email: '', password: '', busy: false, syncing: false, error: '', info: '' },   // 로그인·동기화 화면 상태 (비밀번호는 메모리에만)
+    cloud: { mode: 'in', email: '', password: '', showPw: false, busy: false, syncing: false, error: '', info: '' },   // 로그인·동기화 화면 상태 (비밀번호는 메모리에만)
   };
   let placesToken = 0;    // 늦게 도착한 옛 검색 결과를 버리기 위한 번호
 
@@ -193,7 +193,7 @@
       try { storage.set(LAST_USER_KEY, res.session.user.id); } catch (e) { /* 무시 */ }
       auth = { session: res.session, lastSyncAt: 0 }; saveAuth();
       const r = SYNC.trackChanges(meta, syncState(), Date.now()); meta = r.meta; saveMeta();
-      c.password = '';
+      c.password = ''; c.showPw = false;
     } catch (e) {
       c.error = (e && e.message) || '요청에 실패했어요.';
     } finally { c.busy = false; render(); }
@@ -775,9 +775,10 @@
           autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: '254',
         }),
         h('input', {
-          class: 'input', type: 'password', value: c.password, placeholder: '비밀번호 (8자 이상)', 'aria-label': '비밀번호', 'data-input': 'cloud-password', 'data-fk': 'cloud-password',
+          class: 'input', type: c.showPw ? 'text' : 'password', value: c.password, placeholder: '비밀번호 (8자 이상)', 'aria-label': '비밀번호', 'data-input': 'cloud-password', 'data-fk': 'cloud-password',
           autocomplete: c.mode === 'up' ? 'new-password' : 'current-password', maxlength: '72',
         }),
+        btn(c.showPw ? '비밀번호 숨기기' : '비밀번호 보기', 'cloud-showpw', null, { class: 'text-btn' }),
         btn(c.busy ? '처리 중…' : (c.mode === 'up' ? '가입하고 시작' : '로그인'), 'cloud-submit', null, { class: 'btn primary' }),
         ...msgs,
         h('p', { class: 'footnote' }, '로그인하면 이 기기의 데이터와 클라우드 데이터가 합쳐져요. 이 앱은 비밀번호를 저장하지 않고, 서버에는 암호화되어 저장돼요. 내 데이터는 나만 읽고 쓸 수 있도록 서버에서 막혀 있어요.'));
@@ -991,6 +992,7 @@
 
     // ----- 로그인 · 동기화 -----
     'cloud-mode'(v) { ui.cloud.mode = v === 'up' ? 'up' : 'in'; ui.cloud.error = ''; ui.cloud.info = ''; },
+    'cloud-showpw'() { ui.cloud.showPw = !ui.cloud.showPw; },
     'cloud-submit'() { cloudSubmit(); return 'skip-render'; },
     'cloud-sync'() { ui.cloud.info = ''; runSync(); return 'skip-render'; },
     'cloud-signout'() { cloudSignOut(); return 'skip-render'; },

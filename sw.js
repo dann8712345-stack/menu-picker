@@ -8,7 +8,7 @@
  *    → logic.js 는 새 버전인데 app.js 는 옛 버전처럼 파일 버전이 섞여서 앱이 깨지는 일을 막음
  * 파일 목록을 바꾸면 아래 CACHE 이름의 숫자를 올려 주세요. (옛 저장본이 자동으로 지워짐)
  */
-const CACHE = 'menu-picker-v14';
+const CACHE = 'menu-picker-v15';
 const ASSETS = [
   './',
   'index.html',
