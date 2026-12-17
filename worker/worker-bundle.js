@@ -42,15 +42,17 @@ const DEFAULT_ALLOWED_ORIGIN = 'https://dann8712345-stack.github.io';
       return { ok: false, error: '위치(x, y) 값이 올바르지 않아요.' };
     }
     const clampInt = (v, min, max, fallback) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback);
+    // 정렬: 'accuracy'(검색어와의 연관도순) 또는 'distance'(가까운 순). 허용 목록 밖의 값은 기본값(distance)으로 되돌림
+    const sort = searchParams.get('sort') === 'accuracy' ? 'accuracy' : 'distance';
     return {
       ok: true,
-      params: { query, x, y, radius: clampInt(num('radius'), 100, 5000, 1500), size: clampInt(num('size'), 1, 15, 10) },
+      params: { query, x, y, radius: clampInt(num('radius'), 100, 5000, 1500), size: clampInt(num('size'), 1, 15, 10), sort },
     };
   }
 
   function buildKakaoUrl(p, base = DEFAULT_API_BASE) {
     const q = new URLSearchParams({
-      query: p.query, x: String(p.x), y: String(p.y), radius: String(p.radius), size: String(p.size), sort: 'distance',
+      query: p.query, x: String(p.x), y: String(p.y), radius: String(p.radius), size: String(p.size), sort: p.sort === 'accuracy' ? 'accuracy' : 'distance',
     });
     return `${base}/v2/local/search/keyword.json?${q}`;
   }
