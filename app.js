@@ -415,9 +415,10 @@
     } else {
       body = h('div', { class: 'rows' }, p.items.map((it) => h('div', { class: 'row place' },
         h('div', { class: 'main' },
-          h('div', { class: 'nm' }, it.url
-            ? h('a', { href: it.url, target: '_blank', rel: 'noopener noreferrer' }, it.name)
-            : it.name),
+          h('div', { class: 'nm' }, (() => {
+            const href = L.placeDetailUrl(state.settings.mapProvider, it);
+            return href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, it.name) : it.name;
+          })()),
           h('div', { class: 'sub' }, [it.category, it.address].filter(Boolean).join(' · ')),
           it.phone ? h('a', { class: 'sub tel', href: `tel:${it.phone.replace(/[^0-9+]/g, '')}` }, it.phone) : null),
         h('span', { class: 'dist' }, distanceLabel(it.distance)))));
@@ -428,7 +429,7 @@
         h('span', { class: 'hint' }, '가까운 순')),
       p.status === 'done' && p.items.length && p.similar ? h('p', { class: 'hint' }, '정확히 같은 메뉴를 파는 곳을 못 찾아서, 비슷한 종류의 가게를 보여 드려요.') : null,
       body,
-      h('p', { class: 'footnote' }, '내 위치는 검색할 때만 쓰고 저장하지 않아요. 영업 여부와 메뉴는 지도 앱에서 한 번 더 확인해 주세요.'));
+      h('p', { class: 'footnote' }, `가게 이름을 누르면 ${L.MAP_PROVIDERS[state.settings.mapProvider].label}에서 후기·메뉴판·사진을 볼 수 있어요. 내 위치는 검색할 때만 쓰고 저장하지 않아요.`));
   }
 
   // ---------- 둘이 정하기 화면 ----------
@@ -719,7 +720,7 @@
       h('section', { class: 'card group' },
         h('div', { class: 'group-title' }, '근처 식당 찾기'),
         seg(Object.entries(L.MAP_PROVIDERS).map(([value, p]) => ({ value, label: p.label })), s.mapProvider, 'set-map'),
-        h('p', { class: 'hint' }, '추천 카드의 "근처 식당 찾기"가 이 지도 앱의 검색을 열어요. 근처 기준은 지도 앱이 내 위치로 잡아요.')),
+        h('p', { class: 'hint' }, '추천 카드의 "근처 식당 찾기"와 주변 식당 목록의 가게 이름이 이 지도 앱을 열어요. 후기·메뉴판은 네이버지도가 가장 잘 올라와 있어요.')),
 
       cloudSection(),
       backupSection(),

@@ -132,6 +132,22 @@
     return p.url(encodeURIComponent(keyword));
   }
 
+  /**
+   * 가게 한 곳의 상세(후기·메뉴판·사진) 보기 주소.
+   * 장소 검색은 카카오로 하지만, 후기와 메뉴가 잘 올라와 있는 곳은 네이버라서 기본은 '가게 이름 + 동네'를 네이버지도에서 검색합니다.
+   * (카카오를 고른 사람에게는 카카오맵 장소 페이지, 없으면 카카오 검색)
+   */
+  function placeDetailUrl(provider, place) {
+    const name = normalizeName(String((place && place.name) || '')).slice(0, 60);
+    if (!name) return '';
+    const kakaoPage = place && typeof place.url === 'string' && /^https:\/\/place\.map\.kakao\.com\//.test(place.url) ? place.url : '';
+    if (provider === 'kakao' && kakaoPage) return kakaoPage;
+    const p = (has(MAP_PROVIDERS, provider) && MAP_PROVIDERS[provider]) || MAP_PROVIDERS.naver;
+    // 같은 이름의 다른 지점과 헷갈리지 않게 주소 앞부분(시·구·도로명)을 함께 검색
+    const area = String((place && place.address) || '').split(/\s+/).slice(0, 3).join(' ');
+    return p.url(encodeURIComponent(normalizeName(`${name} ${area}`)));
+  }
+
   function preferenceOf(settings, ingredient) {
     if (settings.dislikes.includes(ingredient)) return 'dislike';
     if (settings.likes.includes(ingredient)) return 'like';
@@ -340,9 +356,15 @@
     const name = String((menu && menu.name) || '').replace(/[&·]/g, ' ').replace(/\s+/g, ' ').trim();
     const out = [];
     const add = (query, exact) => { if (query && query.length <= 30 && !out.some((o) => o.query === query)) out.push({ query, exact }); };
-    const words = name.split(' ').filter(Boolean);
+    // '세트·정식' 같은 흔한 말로만 검색하면 엉뚱한 가게가 나오므로, 넓힐 때는 이런 단어를 뺀다
+    const GENERIC = new Set(['세트', '정식', '백반', '모둠', '플레이트']);
+    const words = name.split(' ').filter((w) => w && !GENERIC.has(w));
     add(name && `${name} 맛집`, true);
-    if (words.length > 1) add(`${words[words.length - 1]} 맛집`, false);
+    if (words.length === 1 && words[0] !== name) add(`${words[0]} 맛집`, false);   // 예: 생선구이 정식 → 생선구이
+    if (words.length > 1) {
+      add(`${words[words.length - 1]} 맛집`, false);   // 끝 단어: 보통 음식 종류 (예: 새우 오일 파스타 → 파스타)
+      add(`${words[0]} 맛집`, false);                  // 첫 단어: 주재료 (예: 치킨 반반 → 치킨)
+    }
     const kw = PLACE_CATEGORY_KEYWORD[menu && menu.category];
     if (kw) add(`${kw} 맛집`, false);
     return out;
@@ -397,7 +419,7 @@
   return {
     DEFAULT_SETTINGS, VEG_LEVELS, RECENT_OPTIONS, ALL_INGREDIENTS, MAP_PROVIDERS, NAME_MAX, CUSTOM_MAX,
     normalizeSettings, preferenceOf, setPreference,
-    validateCustomMenu, normalizeCustomMenus, normalizeHidden, activeMenus, mapSearchUrl, normalizeName,
+    validateCustomMenu, normalizeCustomMenus, normalizeHidden, activeMenus, mapSearchUrl, placeDetailUrl, normalizeName,
     exclusionReasons, excludedMenus, buildPool, describeEmpty, weightOf, pickWeighted, recommend,
     dayKey, groupByDay, topEaten, buildBackup, parseBackup, sortPlacesByDistance, placeQueries, PLACE_CATEGORY_KEYWORD,
     DUO_MAX, normalizePartner, duoShareable, buildDuoHash, parseDuoHash, mergeWithPartner,
