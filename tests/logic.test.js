@@ -283,3 +283,14 @@ test('백업: 값이 일부 깨져 있어도 쓸 수 있는 것만 남기고 복
   assert.deepEqual(r.data.custom.map((m) => m.name), ['정상 메뉴']);
   assert.deepEqual(r.data.hidden, ['된장찌개']);
 });
+
+test('주변 식당: 가까운 순으로 정렬하고, 거리 없는 곳은 뒤로, 같은 거리는 받은 순서를 지킨다', () => {
+  const L = require('../logic.js');
+  const input = [
+    { name: 'C', distance: 300 }, { name: 'none' }, { name: 'A', distance: 100 },
+    { name: 'B1', distance: 200 }, { name: 'B2', distance: 200 }, null, { name: 'nan', distance: NaN },
+  ];
+  assert.deepEqual(L.sortPlacesByDistance(input).map((p) => p.name), ['A', 'B1', 'B2', 'C', 'none', 'nan']);
+  assert.equal(input.length, 7, '원본 배열은 바꾸지 않는다');
+  assert.deepEqual(L.sortPlacesByDistance(undefined), []);
+});
