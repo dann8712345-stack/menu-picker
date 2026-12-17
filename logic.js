@@ -322,11 +322,18 @@
     return { ok: true, data, summary: { history: data.history.length, custom: data.custom.length, hidden: data.hidden.length } };
   }
 
+  // 연관도순으로 받은 식당 목록을 가까운 순으로 다시 정렬. 거리를 모르는 곳은 맨 뒤, 같은 거리면 받은 순서 유지.
+  function sortPlacesByDistance(places) {
+    const list = Array.isArray(places) ? places.filter((p) => p && typeof p === 'object') : [];
+    const dist = (p) => (Number.isFinite(p.distance) ? p.distance : Infinity);
+    return list.map((p, i) => ({ p, i })).sort((a, b) => (dist(a.p) - dist(b.p)) || (a.i - b.i) || 0).map((x) => x.p);
+  }
+
   return {
     DEFAULT_SETTINGS, VEG_LEVELS, RECENT_OPTIONS, ALL_INGREDIENTS, MAP_PROVIDERS, NAME_MAX, CUSTOM_MAX,
     normalizeSettings, preferenceOf, setPreference,
     validateCustomMenu, normalizeCustomMenus, normalizeHidden, activeMenus, mapSearchUrl, normalizeName,
     exclusionReasons, excludedMenus, buildPool, describeEmpty, weightOf, pickWeighted, recommend,
-    dayKey, groupByDay, topEaten, buildBackup, parseBackup,
+    dayKey, groupByDay, topEaten, buildBackup, parseBackup, sortPlacesByDistance,
   };
 });

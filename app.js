@@ -608,12 +608,13 @@
       try {
         const q = new URLSearchParams({
           query: `${name.replace(/[&·]/g, ' ')} 맛집`.replace(/\s+/g, ' ').trim(),
-          x: String(pos.coords.longitude), y: String(pos.coords.latitude), radius: '1500', size: '10',
+          x: String(pos.coords.longitude), y: String(pos.coords.latitude), radius: '1500', size: '15', sort: 'accuracy',
         });
         const res = await fetch(`${PLACES_URL}?${q}`, { signal: ctrl.signal });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return fail((data && data.error) || '식당 검색에 실패했어요. 잠시 후 다시 시도해 주세요.');
-        const items = Array.isArray(data.places) ? data.places.filter((p) => p && typeof p.name === 'string') : [];
+        // 서버에서 '연관도순'으로 받아(엉뚱한 가게 제외) 가까운 순으로 보여 준다
+        const items = L.sortPlacesByDistance(Array.isArray(data.places) ? data.places.filter((p) => p && typeof p.name === 'string') : []).slice(0, 10);
         if (token !== placesToken) return;
         ui.places = { status: 'done', items, error: '', name };
         render();
