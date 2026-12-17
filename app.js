@@ -52,7 +52,8 @@
   }
 
   const state = load();
-  function save() {
+  /** 이 기기에 저장 (localStorage). 클라우드 변경 추적은 하지 않음 */
+  function persist() {
     try {
       storage.set(STORE_KEY, JSON.stringify({
         v: 1, settings: state.settings, history: state.history, skips: state.skips,
@@ -60,6 +61,8 @@
       }));
     } catch (e) { /* 저장 공간이 없어도 앱은 계속 동작 */ }
   }
+  /** 사용자가 바꾼 뒤에 부르는 저장: 이 기기에 저장 + (로그인돼 있으면) 클라우드에 올릴 변경으로 기록 */
+  function save() { persist(); track(); }
 
   // 화면에서만 쓰는 임시 상태 (저장하지 않음)
   const ui = {
@@ -88,8 +91,138 @@
     invite: null,         // 둘이 정하기: 링크로 받은, 아직 수락 전인 상대 설정
     duoOpen: false,       // '둘이 정하기' 패널 열림
     duoLink: '',          // 내가 만든 보내기 링크
+    cloud: { mode: 'in', email: '', password: '', busy: false, syncing: false, error: '', info: '' },   // 로그인·동기화 화면 상태 (비밀번호는 메모리에만)
   };
   let placesToken = 0;    // 늦게 도착한 옛 검색 결과를 버리기 위한 번호
+
+  // ---------- 로그인 + 클라우드 동기화 (sync.js, 설정(config.js)이 있을 때만 켜짐) ----------
+  const SYNC = window.MenuSync;
+  const SB = CONFIG.supabase || {};
+  const cloudClient = SYNC ? SYNC.createClient({ url: SB.url, key: SB.key, fetch: window.fetch.bind(window) }) : null;
+  const CLOUD_ON = !!(cloudClient && cloudClient.configured);
+  const META_KEY = 'menuPicker.meta.v1';     // 항목별 '언제 바뀌었나' 기록
+  const AUTH_KEY = 'menuPicker.auth.v1';     // 로그인 세션 (이 기기의 localStorage 에만 저장)
+  const LAST_USER_KEY = 'menuPicker.lastUser';
+
+  const readJson = (key) => { try { return JSON.parse(storage.get(key) || 'null'); } catch (e) { return null; } };
+  const writeJson = (key, value) => { try { storage.set(key, JSON.stringify(value)); } catch (e) { /* 무시 */ } };
+  let meta = CLOUD_ON ? SYNC.normalizeMeta(readJson(META_KEY)) : null;
+  let auth = null;   // { session, lastSyncAt }
+  if (CLOUD_ON) {
+    const a = readJson(AUTH_KEY);
+    if (a && a.session && typeof a.session.access_token === 'string' && typeof a.session.refresh_token === 'string' && a.session.user && typeof a.session.user.id === 'string') {
+      auth = { session: a.session, lastSyncAt: Number.isFinite(a.lastSyncAt) ? a.lastSyncAt : 0 };
+    }
+  }
+  const saveMeta = () => { if (CLOUD_ON) writeJson(META_KEY, meta); };
+  const saveAuth = () => writeJson(AUTH_KEY, auth);   // auth 가 null 이면 'null' 이 저장돼 로그아웃 상태가 됨
+  const syncState = () => ({ settings: state.settings, custom: state.custom, hidden: state.hidden, skips: state.skips, history: state.history });
+
+  /** 마지막으로 본 상태와 비교해서 바뀐 항목을 기록하고, 로그인돼 있으면 잠시 뒤 올림 */
+  function track() {
+    if (!CLOUD_ON) return;
+    const r = SYNC.trackChanges(meta, syncState(), Date.now());
+    meta = r.meta; saveMeta();
+    if (r.changed && auth) scheduleSync(2500);
+  }
+  if (CLOUD_ON) { const r = SYNC.trackChanges(meta, syncState(), Date.now()); meta = r.meta; saveMeta(); }
+
+  let syncTimer = null;
+  let syncing = false;
+  let syncAgain = false;
+  let lastSyncTry = 0;
+  const scheduleSync = (ms) => { clearTimeout(syncTimer); syncTimer = setTimeout(() => runSync(), ms); };
+  const redrawIfSettings = () => { if (ui.tab === 'settings' && !(document.activeElement && document.activeElement.matches('input'))) render(); };
+
+  /** 합친 결과를 이 기기 상태로 받아들임 (내가 바꾼 것이 아니므로 변경 시각은 올리지 않음) */
+  function applyMerged(doc) {
+    const a = SYNC.adoptDoc(doc);
+    state.settings = a.state.settings; state.custom = a.state.custom; state.hidden = a.state.hidden;
+    state.skips = a.state.skips; state.history = a.state.history;
+    meta = a.meta; saveMeta(); persist();
+  }
+
+  async function runSync() {
+    if (!CLOUD_ON || !auth) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true; lastSyncTry = Date.now();
+    ui.cloud.syncing = true; redrawIfSettings();
+    try {
+      const fresh = await cloudClient.fresh(auth.session);
+      if (fresh !== auth.session) { auth = { ...auth, session: fresh }; saveAuth(); }
+      const before = JSON.stringify([state.settings, state.custom, state.hidden, state.history]);
+      await SYNC.syncOnce({
+        client: cloudClient, session: auth.session,
+        getLocal: () => SYNC.buildDoc(syncState(), meta),
+        applyMerged,
+      });
+      auth = { ...auth, lastSyncAt: Date.now() }; saveAuth();
+      ui.cloud.error = '';
+      if (before !== JSON.stringify([state.settings, state.custom, state.hidden, state.history])) { resetPick(); render(); }
+    } catch (e) {
+      if (e && e.kind === 'auth') { auth = null; saveAuth(); ui.cloud.error = `${e.message}`; }
+      else if (e && e.kind === 'network') ui.cloud.error = '지금은 서버에 연결할 수 없어요. 나중에 자동으로 다시 시도할게요.';
+      else ui.cloud.error = (e && e.message) || '동기화에 실패했어요.';
+    } finally {
+      syncing = false; ui.cloud.syncing = false;
+      redrawIfSettings();
+      if (syncAgain) { syncAgain = false; scheduleSync(800); }
+    }
+  }
+
+  const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+  async function cloudSubmit() {
+    const c = ui.cloud;
+    if (c.busy) return;
+    const email = c.email.trim();
+    c.error = ''; c.info = '';
+    if (!EMAIL_RE.test(email) || email.length > 254) { c.error = '이메일 형식을 확인해 주세요.'; render(); return; }
+    if (c.password.length < 8) { c.error = '비밀번호는 8자 이상이에요.'; render(); return; }
+    if (new TextEncoder().encode(c.password).length > 72) { c.error = '비밀번호가 너무 길어요. (최대 72바이트)'; render(); return; }
+    c.busy = true; render();
+    try {
+      const res = c.mode === 'up' ? await cloudClient.signUp(email, c.password) : await cloudClient.signIn(email, c.password);
+      if (res.needsConfirm) { c.info = '인증 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.'; c.mode = 'in'; return; }
+      const prevUser = storage.get(LAST_USER_KEY);
+      if (prevUser && prevUser !== res.session.user.id) {
+        // 다른 계정으로 로그인하면 이 기기에 남은 이전 계정의 데이터가 새 계정에 섞여 올라가지 않게 비움
+        state.settings = L.normalizeSettings({}); state.history = []; state.skips = {}; state.custom = []; state.hidden = [];
+        meta = SYNC.normalizeMeta(null); persist();
+        c.info = '다른 계정으로 로그인해서, 이 기기에 있던 이전 계정의 데이터는 비웠어요.';
+      }
+      try { storage.set(LAST_USER_KEY, res.session.user.id); } catch (e) { /* 무시 */ }
+      auth = { session: res.session, lastSyncAt: 0 }; saveAuth();
+      const r = SYNC.trackChanges(meta, syncState(), Date.now()); meta = r.meta; saveMeta();
+      c.password = '';
+    } catch (e) {
+      c.error = (e && e.message) || '요청에 실패했어요.';
+    } finally { c.busy = false; render(); }
+    if (auth) runSync();
+  }
+
+  async function cloudSignOut() {
+    const session = auth && auth.session;
+    auth = null; saveAuth();
+    ui.cloud.error = ''; ui.cloud.info = '로그아웃했어요. 이 기기의 데이터는 그대로 남아 있어요.';
+    render();
+    if (session) cloudClient.signOut(session);
+  }
+
+  async function cloudDelete() {
+    ui.confirm = null;
+    try {
+      const fresh = await cloudClient.fresh(auth.session);
+      auth = { ...auth, session: fresh }; saveAuth();
+      await cloudClient.remove(auth.session);
+      ui.cloud.error = ''; ui.cloud.info = '클라우드에 저장된 내 데이터를 지웠어요. (이 기기의 데이터는 그대로예요. 다시 동기화하면 새로 올라가요.)';
+    } catch (e) { ui.cloud.error = (e && e.message) || '지우지 못했어요.'; }
+    render();
+  }
+
+  if (CLOUD_ON) {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && auth && Date.now() - lastSyncTry > 30000) runSync(); });
+    window.addEventListener('online', () => { if (auth) scheduleSync(500); });
+  }
 
   // ---------- 둘이 정하기: 상대 설정은 '이번 접속 동안만' 기억 (sessionStorage, 앱을 닫으면 사라짐) ----------
   const DUO_KEY = 'menuPicker.duo';
@@ -588,6 +721,7 @@
         seg(Object.entries(L.MAP_PROVIDERS).map(([value, p]) => ({ value, label: p.label })), s.mapProvider, 'set-map'),
         h('p', { class: 'hint' }, '추천 카드의 "근처 식당 찾기"가 이 지도 앱의 검색을 열어요. 근처 기준은 지도 앱이 내 위치로 잡아요.')),
 
+      cloudSection(),
       backupSection(),
 
       // 5. 제외된 메뉴 확인 (여기서 바로 해제 가능)
@@ -621,6 +755,47 @@
       h('p', { class: 'footnote' },
         '재료와 식단 분류는 메뉴의 대표 재료 기준이라 육수·소스·알레르기 성분까지 정확하지 않아요. 알레르기가 있다면 꼭 식당에 직접 확인해 주세요.',
         storage.persistent ? null : ' 이 환경에서는 저장이 막혀 있어서 창을 닫으면 설정과 기록이 사라져요.'));
+  }
+
+  function cloudSection() {
+    if (!CLOUD_ON) return null;
+    const c = ui.cloud;
+    const msgs = [
+      c.error ? h('p', { class: 'err', role: 'alert' }, c.error) : null,
+      c.info ? h('div', { class: 'notice', role: 'status' }, icon('check'), c.info) : null,
+    ];
+    if (!auth) {
+      return h('section', { class: 'card stack-sm' },
+        h('div', { class: 'group-title' }, '계정 · 기기 간 동기화'),
+        h('p', { class: 'hint' }, '로그인하면 폰과 컴퓨터에서 같은 설정·기록·내 메뉴를 써요. 로그인하지 않아도 지금처럼 이 기기에서 쓸 수 있어요.'),
+        seg([{ label: '로그인', value: 'in' }, { label: '가입', value: 'up' }], c.mode, 'cloud-mode'),
+        h('input', {
+          class: 'input', type: 'email', value: c.email, placeholder: '이메일', 'aria-label': '이메일', 'data-input': 'cloud-email', 'data-fk': 'cloud-email',
+          autocomplete: 'username', inputmode: 'email', autocapitalize: 'none', spellcheck: 'false', maxlength: '254',
+        }),
+        h('input', {
+          class: 'input', type: 'password', value: c.password, placeholder: '비밀번호 (8자 이상)', 'aria-label': '비밀번호', 'data-input': 'cloud-password', 'data-fk': 'cloud-password',
+          autocomplete: c.mode === 'up' ? 'new-password' : 'current-password', maxlength: '72',
+        }),
+        btn(c.busy ? '처리 중…' : (c.mode === 'up' ? '가입하고 시작' : '로그인'), 'cloud-submit', null, { class: 'btn primary' }),
+        ...msgs,
+        h('p', { class: 'footnote' }, '로그인하면 이 기기의 데이터와 클라우드 데이터가 합쳐져요. 이 앱은 비밀번호를 저장하지 않고, 서버에는 암호화되어 저장돼요. 내 데이터는 나만 읽고 쓸 수 있도록 서버에서 막혀 있어요.'));
+    }
+    const last = auth.lastSyncAt
+      ? `마지막 동기화 ${new Date(auth.lastSyncAt).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}`
+      : '아직 동기화 전이에요';
+    return h('section', { class: 'card stack-sm' },
+      h('div', { class: 'group-title' }, '계정 · 기기 간 동기화'),
+      h('p', { class: 'hint strong' }, `${auth.session.user.email || '로그인됨'} 로 로그인됨`),
+      h('p', { class: 'hint', role: 'status' }, c.syncing ? '동기화 중…' : last),
+      h('div', { class: 'btn-row even' },
+        btn('지금 동기화', 'cloud-sync', null, { class: 'btn secondary' }),
+        btn('로그아웃', 'cloud-signout', null, { class: 'btn secondary' })),
+      ...msgs,
+      btn(ui.confirm === 'cloud-delete' ? '정말 지울까요? 한 번 더 누르면 삭제돼요' : '클라우드에 저장된 내 데이터 지우기',
+        ui.confirm === 'cloud-delete' ? 'do-cloud-delete' : 'ask-cloud-delete', null,
+        { class: `btn danger-outline${ui.confirm === 'cloud-delete' ? ' is-armed' : ''}` }),
+      h('p', { class: 'footnote' }, '설정·먹은 기록·내 메뉴·숨긴 메뉴가 동기화돼요. 카테고리 선택과 "둘이 정하기" 정보는 이 기기에만 있어요. 같은 항목을 두 기기에서 따로 바꾸면 나중에 바꾼 쪽이 적용돼요.'));
   }
 
   // ---------- 백업 (내보내기 / 가져오기) ----------
@@ -812,6 +987,14 @@
   // ---------- 클릭 처리 ----------
   const actions = {
     tab(v) { ui.tab = v; ui.enter = true; ui.notice = null; window.scrollTo(0, 0); },
+
+    // ----- 로그인 · 동기화 -----
+    'cloud-mode'(v) { ui.cloud.mode = v === 'up' ? 'up' : 'in'; ui.cloud.error = ''; ui.cloud.info = ''; },
+    'cloud-submit'() { cloudSubmit(); return 'skip-render'; },
+    'cloud-sync'() { ui.cloud.info = ''; runSync(); return 'skip-render'; },
+    'cloud-signout'() { cloudSignOut(); return 'skip-render'; },
+    'ask-cloud-delete'() { ui.confirm = 'cloud-delete'; },
+    'do-cloud-delete'() { cloudDelete(); return 'skip-render'; },
 
     // ----- 둘이 정하기 -----
     'duo-toggle'() { ui.duoOpen = !ui.duoOpen; ui.notice = null; },
@@ -1011,6 +1194,8 @@
   app.addEventListener('input', (e) => {
     if (e.target.matches('[data-input="form-name"]') && ui.form) ui.form.name = e.target.value;
     if (e.target.matches('[data-input="import-text"]')) ui.importText = e.target.value;
+    if (e.target.matches('[data-input="cloud-email"]')) ui.cloud.email = e.target.value;
+    if (e.target.matches('[data-input="cloud-password"]')) ui.cloud.password = e.target.value;
   });
   // 백업 파일 선택: 파일 내용을 읽어서 붙여 넣기 칸에 채움 (너무 큰 파일은 읽지 않음)
   app.addEventListener('change', (e) => {
@@ -1024,12 +1209,18 @@
     reader.readAsText(file);
   });
   app.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('[data-input="cloud-email"], [data-input="cloud-password"]')) {
+      e.preventDefault();
+      cloudSubmit();
+      return;
+    }
     if (e.key === 'Enter' && e.target.matches('[data-input="form-name"]')) {
       e.preventDefault();
       if (actions['form-submit']() !== 'skip-render') render();
     }
   });
 
+  if (CLOUD_ON && auth) runSync();
   readInvite();
   window.addEventListener('hashchange', () => { if (readInvite()) render(); });
   render();
