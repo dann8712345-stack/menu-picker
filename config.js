@@ -7,5 +7,5 @@
  *   'https://xxx.workers.dev'            → Cloudflare Worker 주소 (worker/worker.mjs)
  */
 window.MENU_CONFIG = {
-  placesApi: '',
+  placesApi: 'https://menu-picker-place.dann8712345.workers.dev',
 };

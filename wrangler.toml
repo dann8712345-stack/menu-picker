@@ -4,4 +4,4 @@ compatibility_date = "2026-01-01"
 
 [vars]
 # 이 주소에서 온 브라우저만 호출 허용 (여러 개면 쉼표로). 키(KAKAO_REST_KEY)는 여기 적지 말고 `wrangler secret put` 으로 등록!
-ALLOWED_ORIGIN = "https://내아이디.github.io"
+ALLOWED_ORIGIN = "https://dann8712345-stack.github.io"

@@ -85,6 +85,7 @@ $env:KAKAO_REST_KEY="복사한키"; node server/server.js
 
 ### B. 인터넷에 올리기 (Cloudflare Worker, 무료 플랜)
 GitHub Pages는 정적 파일만 올릴 수 있어서, 검색 서버는 Worker로 따로 올립니다.
+명령어가 부담되면 대시보드로도 가능합니다: Workers & Pages에서 Worker를 만들고, `worker/worker-bundle.js`(원본 두 파일을 합친 버전) 내용을 붙여 넣은 뒤, Settings → Variables and Secrets에 `KAKAO_REST_KEY`를 **Secret**으로 등록하면 됩니다. (이 프로젝트의 실제 배포는 이 방식)
 1. `wrangler.toml` 의 `ALLOWED_ORIGIN` 을 내 Pages 주소(`https://내아이디.github.io`)로 바꾼다. (경로 없이 origin만)
 2. `npx wrangler secret put KAKAO_REST_KEY` → 키 붙여 넣기 (Cloudflare에만 저장됨)
 3. `npx wrangler deploy` → `https://menu-picker-places.내계정.workers.dev` 주소가 나온다.
