@@ -28,7 +28,7 @@ jobs:
       - name: 공개할 파일만 모으기 (server/, tests/, worker/ 등은 제외)
         run: |
           mkdir _site
-          cp index.html style.css data.js logic.js app.js config.js sw.js manifest.webmanifest _site/
+          cp index.html style.css data.js logic.js sync.js app.js config.js sw.js manifest.webmanifest _site/
           cp -r fonts icons _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
