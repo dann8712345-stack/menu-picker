@@ -294,3 +294,31 @@ test('주변 식당: 가까운 순으로 정렬하고, 거리 없는 곳은 뒤�
   assert.equal(input.length, 7, '원본 배열은 바꾸지 않는다');
   assert.deepEqual(L.sortPlacesByDistance(undefined), []);
 });
+
+test('주변 식당 검색어: 이름 → 끝 단어 → 음식 종류 순으로 넓히고, 중복·너무 긴 건 뺀다', () => {
+  assert.deepEqual(L.placeQueries({ name: '버터치킨 커리', category: 'asian' }), [
+    { query: '버터치킨 커리 맛집', exact: true },
+    { query: '커리 맛집', exact: false },
+    { query: '아시아음식 맛집', exact: false },
+  ]);
+  // 한 단어 메뉴는 끝 단어 단계가 없다
+  assert.deepEqual(L.placeQueries({ name: '딤섬', category: 'chinese' }).map((o) => o.query), ['딤섬 맛집', '중식 맛집']);
+  // 특수문자(& ·)는 공백으로 바뀐다
+  assert.equal(L.placeQueries({ name: '샐러드&포케', category: 'western' })[0].query, '샐러드 포케 맛집');
+  // 알 수 없는 카테고리·빈 이름·null도 죽지 않는다
+  assert.deepEqual(L.placeQueries({ name: '무언가', category: 'zzz' }).map((o) => o.query), ['무언가 맛집']);
+  assert.deepEqual(L.placeQueries({ name: '', category: 'korean' }).map((o) => o.query), ['한식 맛집']);
+  assert.deepEqual(L.placeQueries(null), []);
+  // 30자를 넘는 검색어는 서버가 거절하므로 만들지 않는다
+  assert.ok(L.placeQueries({ name: '가'.repeat(40), category: 'korean' }).every((o) => o.query.length <= 30));
+});
+
+test('주변 식당 검색어: 모든 기본 메뉴가 유효한 검색어를 가진다 (음식 종류 검색어도 정의됨)', () => {
+  for (const m of Data.MENUS) {
+    const qs = L.placeQueries(m);
+    assert.ok(qs.length >= 1, `${m.name}: 후보가 없음`); // 이름이 음식 종류와 같으면(예: 족발) 중복이라 1개
+    assert.equal(qs[0].exact, true);
+    assert.ok(qs.every((o) => o.query.length >= 2 && o.query.length <= 30));
+    assert.ok(L.PLACE_CATEGORY_KEYWORD[m.category], `${m.name}: 카테고리 ${m.category}의 검색어가 없음`);
+  }
+});
