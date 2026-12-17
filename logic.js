@@ -329,11 +329,29 @@
     return list.map((p, i) => ({ p, i })).sort((a, b) => (dist(a.p) - dist(b.p)) || (a.i - b.i) || 0).map((x) => x.p);
   }
 
+  // 주변 식당 검색어 후보. 앞에서부터 시도해 결과가 있으면 멈춘다.
+  // 메뉴 이름이 너무 구체적이면(예: "산채비빔밥") 검색 결과가 0건이라서, 덜 구체적인 검색어로 차례로 넓힌다.
+  const PLACE_CATEGORY_KEYWORD = {
+    korean: '한식', stew: '탕', fastfood: '패스트푸드', cafe: '카페', chinese: '중식', bunsik: '분식', meat: '고깃집',
+    jokbal: '족발', dosirak: '도시락', western: '양식', pizza: '피자', asian: '아시아음식', cutlet: '일식', night: '호프',
+  };
+  function placeQueries(menu) {
+    const name = String((menu && menu.name) || '').replace(/[&·]/g, ' ').replace(/\s+/g, ' ').trim();
+    const out = [];
+    const add = (query, exact) => { if (query && query.length <= 30 && !out.some((o) => o.query === query)) out.push({ query, exact }); };
+    const words = name.split(' ').filter(Boolean);
+    add(name && `${name} 맛집`, true);
+    if (words.length > 1) add(`${words[words.length - 1]} 맛집`, false);
+    const kw = PLACE_CATEGORY_KEYWORD[menu && menu.category];
+    if (kw) add(`${kw} 맛집`, false);
+    return out;
+  }
+
   return {
     DEFAULT_SETTINGS, VEG_LEVELS, RECENT_OPTIONS, ALL_INGREDIENTS, MAP_PROVIDERS, NAME_MAX, CUSTOM_MAX,
     normalizeSettings, preferenceOf, setPreference,
     validateCustomMenu, normalizeCustomMenus, normalizeHidden, activeMenus, mapSearchUrl, normalizeName,
     exclusionReasons, excludedMenus, buildPool, describeEmpty, weightOf, pickWeighted, recommend,
-    dayKey, groupByDay, topEaten, buildBackup, parseBackup, sortPlacesByDistance,
+    dayKey, groupByDay, topEaten, buildBackup, parseBackup, sortPlacesByDistance, placeQueries, PLACE_CATEGORY_KEYWORD,
   };
 });

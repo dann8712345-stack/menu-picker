@@ -261,6 +261,7 @@
       h('div', { class: 'section-head' },
         h('h2', { class: 'label' }, `주변 식당 · ${p.name}`),
         h('span', { class: 'hint' }, '가까운 순')),
+      p.status === 'done' && p.items.length && p.similar ? h('p', { class: 'hint' }, '정확히 같은 메뉴를 파는 곳을 못 찾아서, 비슷한 종류의 가게를 보여 드려요.') : null,
       body,
       h('p', { class: 'footnote' }, '내 위치는 검색할 때만 쓰고 저장하지 않아요. 영업 여부와 메뉴는 지도 앱에서 한 번 더 확인해 주세요.'));
   }
@@ -604,19 +605,26 @@
       ui.places = { status: 'loading', items: [], error: '', name };
       render();
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
-        const q = new URLSearchParams({
-          query: `${name.replace(/[&·]/g, ' ')} 맛집`.replace(/\s+/g, ' ').trim(),
-          x: String(pos.coords.longitude), y: String(pos.coords.latitude), radius: '1500', size: '15', sort: 'accuracy',
-        });
-        const res = await fetch(`${PLACES_URL}?${q}`, { signal: ctrl.signal });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) return fail((data && data.error) || '식당 검색에 실패했어요. 잠시 후 다시 시도해 주세요.');
-        // 서버에서 '연관도순'으로 받아(엉뚱한 가게 제외) 가까운 순으로 보여 준다
-        const items = L.sortPlacesByDistance(Array.isArray(data.places) ? data.places.filter((p) => p && typeof p.name === 'string') : []).slice(0, 10);
+        // 결과가 0건이면 덜 구체적인 검색어로 차례로 넓혀서 다시 찾는다 (L.placeQueries 참고)
+        let items = [];
+        let exact = true;
+        for (const cand of L.placeQueries(ui.current)) {
+          const q = new URLSearchParams({
+            query: cand.query,
+            x: String(pos.coords.longitude), y: String(pos.coords.latitude), radius: '1500', size: '15', sort: 'accuracy',
+          });
+          const res = await fetch(`${PLACES_URL}?${q}`, { signal: ctrl.signal });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) return fail((data && data.error) || '식당 검색에 실패했어요. 잠시 후 다시 시도해 주세요.');
+          // 서버에서 '연관도순'으로 받아(엉뚱한 가게 제외) 가까운 순으로 보여 준다
+          items = L.sortPlacesByDistance(Array.isArray(data.places) ? data.places.filter((p) => p && typeof p.name === 'string') : []).slice(0, 10);
+          exact = cand.exact;
+          if (items.length) break;
+        }
         if (token !== placesToken) return;
-        ui.places = { status: 'done', items, error: '', name };
+        ui.places = { status: 'done', items, error: '', name, similar: !exact };
         render();
       } catch (e) {
         fail('서버에 연결하지 못했어요. 인터넷 연결을 확인하거나 지도 앱에서 열어 주세요.');
